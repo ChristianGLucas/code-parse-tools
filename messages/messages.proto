@@ -1,0 +1,283 @@
+// Data contracts for christiangeorgelucas/code-parse-tools.
+//
+// This package turns source code into structure using tree-sitter. The single
+// input envelope is SourceCode (text + language); every node consumes source
+// text as a scalar `text` field so it composes cleanly with any node that emits
+// text (e.g. diff-tools ApplyPatch.text -> code-parse-tools CheckSyntax.text).
+//
+// The parsed tree is returned FLAT: SyntaxTree.nodes is an array and children
+// are referenced by index, so a whole tree serializes without unbounded proto
+// nesting and stays bounded in size. Per-node source text is NOT duplicated
+// onto every node (recover it from byte offsets against the source you sent);
+// nodes that return a small result set (Query, ExtractSymbols) carry the
+// matched text directly.
+//
+// Error contract (shared with our other packages): every output has a scalar
+// `error` field — empty on success; a stable, human-readable token on failure,
+// with all other fields left at their zero value.
+
+syntax = "proto3";
+
+package christiangeorgelucas.code_parse_tools;
+
+// The canonical input envelope: a chunk of source code plus the grammar to
+// parse it as. Consumed by Parse, SExpression, ExtractSymbols, CheckSyntax and
+// Metrics.
+message SourceCode {
+  // The source code to parse. UTF-8. Rejected (structured error) above 2 MiB.
+  string text = 1;
+  // The grammar to parse with, case-insensitive. One of: python, javascript,
+  // typescript, tsx, go, rust, java, c, cpp, json, bash. An unknown value is
+  // refused with an UNSUPPORTED_LANGUAGE error rather than guessed.
+  string language = 2;
+}
+
+// One node in a flattened syntax tree. Children are referenced by index into
+// the containing SyntaxTree.nodes list; the root has parent = -1.
+message SyntaxNode {
+  // Index of this node within SyntaxTree.nodes.
+  uint32 id = 1;
+  // Index of this node's parent within SyntaxTree.nodes, or -1 for the root.
+  int32 parent = 2;
+  // The grammar's node type, e.g. "function_definition", "identifier", "+".
+  string node_type = 3;
+  // The field name this node occupies in its parent (e.g. "name", "body"), or
+  // "" if the node is not a named field of its parent.
+  string field_name = 4;
+  // True for named nodes (grammar rules); false for anonymous tokens such as
+  // punctuation and keywords.
+  bool named = 5;
+  // True if this is an ERROR node produced by error recovery.
+  bool is_error = 6;
+  // True if this node was inserted by error recovery to satisfy the grammar
+  // (a zero-width "missing" node).
+  bool is_missing = 7;
+  // Byte offset of the first byte of this node in the source (inclusive).
+  uint32 start_byte = 8;
+  // Byte offset one past the last byte of this node in the source (exclusive).
+  uint32 end_byte = 9;
+  // 0-based line of the node's start.
+  uint32 start_row = 10;
+  // 0-based byte column of the node's start.
+  uint32 start_column = 11;
+  // 0-based line of the node's end.
+  uint32 end_row = 12;
+  // 0-based byte column of the node's end.
+  uint32 end_column = 13;
+  // Indices of this node's children within SyntaxTree.nodes, in source order.
+  repeated uint32 children = 14;
+}
+
+// A full parsed syntax tree in flattened form. Emitted by Parse.
+message SyntaxTree {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // All tree nodes in a flat array; nodes[root] is the root. A pre-order walk
+  // is recoverable by following `children`.
+  repeated SyntaxNode nodes = 2;
+  // Index of the root node within `nodes` (0).
+  uint32 root = 3;
+  // Total number of nodes in the tree.
+  uint32 node_count = 4;
+  // True if the tree contains any ERROR or MISSING node (the source did not
+  // parse cleanly).
+  bool has_error = 5;
+  // True if the tree hit the internal node cap and was truncated.
+  bool truncated = 6;
+  // Empty on success; a stable error token (e.g. UNSUPPORTED_LANGUAGE,
+  // INPUT_TOO_LARGE) on failure, with all other fields left at zero.
+  string error = 7;
+}
+
+// The S-expression rendering of a parsed tree. Emitted by SExpression.
+message SExpr {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // The tree as a tree-sitter S-expression, e.g.
+  // "(module (function_definition name: (identifier) body: (block ...)))".
+  string sexp = 2;
+  // True if the tree contains any ERROR or MISSING node.
+  bool has_error = 3;
+  // Empty on success; a stable error token on failure.
+  string error = 4;
+}
+
+// A tree-sitter query (an S-expression pattern with @captures) to run against
+// source. Consumed by Query.
+message QueryInput {
+  // The source code to query. Same limits as SourceCode.text.
+  string text = 1;
+  // The grammar to parse with (see SourceCode.language).
+  string language = 2;
+  // A tree-sitter query pattern, e.g.
+  // "(function_definition name: (identifier) @fn)". Predicates such as
+  // #eq?/#match? are supported. A malformed query yields QUERY_ERROR.
+  string query = 3;
+}
+
+// One captured node from a query match.
+message Capture {
+  // The capture name without the leading '@', e.g. "fn".
+  string name = 1;
+  // The grammar node type of the captured node.
+  string node_type = 2;
+  // Byte offset of the first byte of the captured node (inclusive).
+  uint32 start_byte = 3;
+  // Byte offset one past the last byte of the captured node (exclusive).
+  uint32 end_byte = 4;
+  // 0-based start line.
+  uint32 start_row = 5;
+  // 0-based start byte column.
+  uint32 start_column = 6;
+  // 0-based end line.
+  uint32 end_row = 7;
+  // 0-based end byte column.
+  uint32 end_column = 8;
+  // The captured source slice. Truncated to 4096 bytes (with a trailing "...")
+  // for oversized captures.
+  string text = 9;
+}
+
+// One match of a query pattern.
+message QueryMatch {
+  // Index of the query pattern that matched (0-based, in query order).
+  uint32 pattern_index = 1;
+  // The nodes captured by this match.
+  repeated Capture captures = 2;
+}
+
+// The result of running a query. Emitted by Query.
+message QueryResult {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // All matches, in traversal order.
+  repeated QueryMatch matches = 2;
+  // Total number of matches returned.
+  uint32 match_count = 3;
+  // True if the match cap was hit and results were truncated.
+  bool truncated = 4;
+  // Empty on success; a stable error token (e.g. QUERY_ERROR with the offset,
+  // UNSUPPORTED_LANGUAGE) on failure.
+  string error = 5;
+}
+
+// One extracted top-level or nested definition.
+message Symbol {
+  // The kind of definition, e.g. function, method, class, struct, interface,
+  // enum, type, const, module. Values depend on the language.
+  string kind = 1;
+  // The declared name (identifier text).
+  string name = 2;
+  // Byte offset of the first byte of the whole definition (inclusive).
+  uint32 start_byte = 3;
+  // Byte offset one past the last byte of the whole definition (exclusive).
+  uint32 end_byte = 4;
+  // 0-based line where the definition starts.
+  uint32 start_row = 5;
+  // 0-based line where the definition ends.
+  uint32 end_row = 6;
+}
+
+// Extracted definitions from source. Emitted by ExtractSymbols.
+message SymbolList {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // The definitions found, in source order.
+  repeated Symbol symbols = 2;
+  // Number of symbols returned.
+  uint32 count = 3;
+  // True if the symbol cap was hit and results were truncated.
+  bool truncated = 4;
+  // Empty on success; a stable error token on failure.
+  string error = 5;
+}
+
+// One syntax error located in the source.
+message SyntaxErr {
+  // "ERROR" for an error node, or "MISSING" for a node inserted by recovery.
+  string kind = 1;
+  // Byte offset of the error region start (inclusive).
+  uint32 start_byte = 2;
+  // Byte offset of the error region end (exclusive).
+  uint32 end_byte = 3;
+  // 0-based start line.
+  uint32 start_row = 4;
+  // 0-based start byte column.
+  uint32 start_column = 5;
+  // 0-based end line.
+  uint32 end_row = 6;
+  // 0-based end byte column.
+  uint32 end_column = 7;
+}
+
+// The result of a syntax check. Emitted by CheckSyntax.
+message SyntaxCheck {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // True if and only if the source parsed with no ERROR or MISSING nodes.
+  bool ok = 2;
+  // The syntax errors found, in source order (empty when ok is true).
+  repeated SyntaxErr errors = 3;
+  // Number of syntax errors found.
+  uint32 error_count = 4;
+  // Empty on a completed check; a stable error token (e.g. UNSUPPORTED_LANGUAGE,
+  // INPUT_TOO_LARGE) if the check could not run. A syntactically invalid
+  // program is NOT an `error` — it is a successful check with ok=false and
+  // populated `errors`.
+  string error = 5;
+}
+
+// A point in the source (editor-cursor semantics), for NodeAtPoint.
+message PointInput {
+  // The source code to parse.
+  string text = 1;
+  // The grammar to parse with (see SourceCode.language).
+  string language = 2;
+  // 0-based line of the point.
+  uint32 row = 3;
+  // 0-based byte column of the point.
+  uint32 column = 4;
+}
+
+// The chain of nodes from the tree root down to the smallest named node that
+// covers a point. Emitted by NodeAtPoint.
+message NodePath {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // True if a node covers the requested point (false if the point is outside
+  // the source range).
+  bool found = 2;
+  // Root-to-leaf path of nodes covering the point; the last element is the
+  // smallest named node at the point. Uses the same flat SyntaxNode shape as
+  // Parse, but `id`/`parent`/`children` refer to positions within THIS path.
+  repeated SyntaxNode path = 3;
+  // Empty on success; a stable error token on failure.
+  string error = 4;
+}
+
+// A node type and how many times it occurs.
+message TypeCount {
+  // The grammar node type.
+  string node_type = 1;
+  // Number of nodes of this type in the tree.
+  uint32 count = 2;
+}
+
+// Structural metrics of a parsed tree. Emitted by Metrics.
+message CodeMetrics {
+  // The grammar the source was parsed with.
+  string language = 1;
+  // Total number of nodes (named and anonymous).
+  uint32 node_count = 2;
+  // Number of named nodes.
+  uint32 named_count = 3;
+  // Number of ERROR + MISSING nodes.
+  uint32 error_count = 4;
+  // Maximum nesting depth of the tree (root depth = 1).
+  uint32 max_depth = 5;
+  // The most frequent node types, sorted by count descending then name, capped
+  // at the top 50.
+  repeated TypeCount type_counts = 6;
+  // Empty on success; a stable error token on failure.
+  string error = 7;
+}

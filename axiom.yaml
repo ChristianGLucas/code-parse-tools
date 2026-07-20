@@ -1,0 +1,88 @@
+name: christiangeorgelucas/code-parse-tools
+version: 0.1.0
+language: rust
+description: >-
+  Composable multi-language source-code parsing nodes over a single SourceCode
+  envelope — parse to a flattened syntax tree, render an S-expression, run
+  tree-sitter queries, extract symbol definitions, check syntax and locate
+  errors, resolve the node path at a point, and compute structural metrics.
+  Offline and deterministic, wrapping the MIT tree-sitter library and its
+  official grammars for python, javascript, typescript, tsx, go, rust, java, c,
+  cpp, json and bash.
+license: MIT
+author: Christian George Lucas
+tags:
+  - tree-sitter
+  - parsing
+  - ast
+  - syntax-tree
+  - source-code
+  - static-analysis
+  - code
+nodes:
+    - name: Parse
+      description: >-
+        Parse source code into a full concrete syntax tree, returned flat:
+        `nodes` is an array and each node references its children by index (root
+        is nodes[root], parent -1). Every node carries its grammar type, field
+        name, named/error/missing flags and byte + row/column spans. Malformed
+        source still parses with has_error set; an unsupported language or
+        oversized input returns a structured error.
+      input: SourceCode
+      output: SyntaxTree
+    - name: SExpression
+      description: >-
+        Render source code as a tree-sitter S-expression — the compact
+        LISP-style text form of the whole syntax tree, e.g. "(module
+        (function_definition name: (identifier) ...))". The most human- and
+        LLM-readable summary of a file's structure. has_error flags ERROR/MISSING
+        nodes; bad language or oversized input returns a structured error.
+      input: SourceCode
+      output: SExpr
+    - name: Query
+      description: >-
+        Run a tree-sitter query (an S-expression pattern with @captures) against
+        source and return every match with its captured nodes — capture name,
+        node type, byte + row/column spans, and captured text. The precise way to
+        find and extract constructs (calls, imports, definitions, literals)
+        across languages. A malformed query returns a structured QUERY_ERROR with
+        the offset; results are capped and flagged truncated.
+      input: QueryInput
+      output: QueryResult
+    - name: ExtractSymbols
+      description: >-
+        Extract the definitions declared in source — functions, methods, classes,
+        structs, interfaces, enums, traits and more — each with its kind, name and
+        byte + line span, including nested definitions, in source order. Works
+        across all supported languages via a per-language definition-type map;
+        JSON returns an empty list. Unsupported language or oversized input
+        returns a structured error.
+      input: SourceCode
+      output: SymbolList
+    - name: CheckSyntax
+      description: >-
+        Check whether source is syntactically valid and locate every syntax
+        error. ok is true only when there are no ERROR or MISSING nodes; otherwise
+        errors lists each region with kind and spans. Invalid source is a
+        successful check (ok=false, populated errors, empty error); only an
+        unsupported language or oversized input sets the top-level error.
+      input: SourceCode
+      output: SyntaxCheck
+    - name: NodeAtPoint
+      description: >-
+        Resolve a point (0-based row + byte column, an editor cursor) to the
+        chain of syntax nodes covering it, from the tree root down to the smallest
+        node at that point — answering "what am I inside of here?" with full
+        nesting context, each node's type, field name and span. found is false
+        when the point is outside the source.
+      input: PointInput
+      output: NodePath
+    - name: Metrics
+      description: >-
+        Compute structural metrics from a source file's syntax tree: total node
+        count, named-node count, error+missing count, maximum nesting depth, and
+        the most frequent node types (top 50, sorted by count then name). A
+        compact, language-agnostic structural fingerprint for complexity signals
+        and analytics.
+      input: SourceCode
+      output: CodeMetrics
