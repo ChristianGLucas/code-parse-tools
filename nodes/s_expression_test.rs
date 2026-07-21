@@ -60,4 +60,44 @@ mod tests {
         let b = s_expression(&ax, src("fn main() {}", "rust")).unwrap();
         assert_eq!(a.sexp, b.sexp);
     }
+
+    // A huge file produces a bounded, truncated S-expression rather than an
+    // unbounded string that would exceed the platform message-size limit.
+    #[test]
+    fn test_large_sexp_is_truncated() {
+        let ax = test_context();
+        let text: String = (0..60_000).map(|i| format!("def f{i}(): return {i}\n")).collect();
+        let out = s_expression(&ax, src(&text, "python")).unwrap();
+        assert_eq!(out.error, "");
+        assert!(out.truncated, "huge sexp must be truncated");
+        assert!(out.sexp.len() <= 3_000_100, "sexp len {} not bounded", out.sexp.len());
+        assert!(out.sexp.ends_with("...(truncated)"));
+    }
+
+    // Deeply-nested source (~8000 levels, ~16 KB) would overflow the service
+    // worker's small stack via the recursive native to_sexp and crash the whole
+    // process. The node must render it safely on its large-stack thread instead
+    // — no crash, a real result.
+    #[test]
+    fn test_deep_nesting_does_not_crash() {
+        let ax = test_context();
+        let depth = 8_000;
+        let text = format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+        let out = s_expression(&ax, src(&text, "python")).unwrap();
+        assert_eq!(out.error, "");
+        assert!(!out.has_error);
+        assert!(out.sexp.contains("parenthesized_expression"));
+    }
+
+    // Pathologically deep nesting beyond the safe cap is rejected with a
+    // structured error, never a crash.
+    #[test]
+    fn test_excessive_depth_is_rejected() {
+        let ax = test_context();
+        let depth = 60_000; // > MAX_SEXP_DEPTH (50_000)
+        let text = format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+        let out = s_expression(&ax, src(&text, "python")).unwrap();
+        assert_eq!(out.error, "INPUT_TOO_DEEP");
+        assert_eq!(out.sexp, "");
+    }
 }

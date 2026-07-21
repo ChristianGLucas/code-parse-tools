@@ -42,8 +42,12 @@ Parsing is fully offline and deterministic — same input, same output.
   stable token (`UNSUPPORTED_LANGUAGE`, `INPUT_TOO_LARGE`, `QUERY_ERROR: …`) on
   failure, with all other fields left at zero. Invalid *source* is not an error —
   it is a successful parse with `has_error` set.
-- **Bounded.** Input is capped at 2 MiB and trees/queries/symbol lists are
-  capped, with a `truncated` flag, so a single call stays predictable.
+- **Bounded.** Input is capped at ~2 MB (2,000,000 bytes) and every output —
+  tree nodes, query matches, symbol lists, S-expression length — is capped with
+  a `truncated` flag, so a single call stays under the platform message limit.
+  Pathologically deep nesting is rejected with `INPUT_TOO_DEEP` (the recursive
+  S-expression renderer runs on an isolated large stack so ordinary deep code is
+  fine) — no input crashes the service.
 
 Built for the Axiom marketplace. Licensed **MIT**; tree-sitter and all bundled
 grammars are MIT-licensed.

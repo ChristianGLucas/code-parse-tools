@@ -24,7 +24,8 @@ package christiangeorgelucas.code_parse_tools;
 // parse it as. Consumed by Parse, SExpression, ExtractSymbols, CheckSyntax and
 // Metrics.
 message SourceCode {
-  // The source code to parse. UTF-8. Rejected (structured error) above 2 MiB.
+  // The source code to parse. UTF-8. Rejected with a structured INPUT_TOO_LARGE
+  // error above ~2 MB (2,000,000 bytes).
   string text = 1;
   // The grammar to parse with, case-insensitive. One of: python, javascript,
   // typescript, tsx, go, rust, java, c, cpp, json, bash. An unknown value is
@@ -98,8 +99,11 @@ message SExpr {
   string sexp = 2;
   // True if the tree contains any ERROR or MISSING node.
   bool has_error = 3;
+  // True if the S-expression exceeded the output-size cap and was truncated
+  // (a trailing " ...(truncated)" marker is appended).
+  bool truncated = 4;
   // Empty on success; a stable error token on failure.
-  string error = 4;
+  string error = 5;
 }
 
 // A tree-sitter query (an S-expression pattern with @captures) to run against
@@ -239,8 +243,8 @@ message PointInput {
   uint32 column = 4;
 }
 
-// The chain of nodes from the tree root down to the smallest named node that
-// covers a point. Emitted by NodeAtPoint.
+// The chain of nodes from the tree root down to the smallest node that covers a
+// point. Emitted by NodeAtPoint.
 message NodePath {
   // The grammar the source was parsed with.
   string language = 1;
@@ -248,8 +252,10 @@ message NodePath {
   // the source range).
   bool found = 2;
   // Root-to-leaf path of nodes covering the point; the last element is the
-  // smallest named node at the point. Uses the same flat SyntaxNode shape as
-  // Parse, but `id`/`parent`/`children` refer to positions within THIS path.
+  // smallest node at the point (which may be an anonymous token, e.g. a
+  // keyword or punctuation, when the cursor is on one). Uses the same flat
+  // SyntaxNode shape as Parse, but `id`/`parent`/`children` refer to positions
+  // within THIS path.
   repeated SyntaxNode path = 3;
   // Empty on success; a stable error token on failure.
   string error = 4;

@@ -39,13 +39,14 @@ pub fn query(ax: &dyn AxiomContext, input: QueryInput) -> Result<QueryResult, Bo
     let mut cursor = QueryCursor::new();
     let mut matches = Vec::new();
     let mut truncated = false;
+    let mut output_bytes: usize = 0;
     let mut it = cursor.matches(&ts_query, tree.root_node(), src);
     while let Some(m) = it.next() {
-        if matches.len() >= tsutil::MAX_MATCHES {
+        if matches.len() >= tsutil::MAX_MATCHES || output_bytes >= tsutil::MAX_OUTPUT_BYTES {
             truncated = true;
             break;
         }
-        let captures = m
+        let captures: Vec<Capture> = m
             .captures
             .iter()
             .map(|c| {
@@ -65,6 +66,7 @@ pub fn query(ax: &dyn AxiomContext, input: QueryInput) -> Result<QueryResult, Bo
                 }
             })
             .collect();
+        output_bytes += captures.iter().map(|c| c.text.len() + c.node_type.len() + c.name.len() + 32).sum::<usize>();
         matches.push(QueryMatch { pattern_index: m.pattern_index as u32, captures });
     }
     Ok(QueryResult {

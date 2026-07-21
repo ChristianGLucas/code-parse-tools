@@ -111,6 +111,30 @@ mod tests {
         assert_eq!(out.error, "INPUT_TOO_LARGE");
     }
 
+    // A very large (but valid, under the input cap) file is capped at the node
+    // limit and flagged truncated, keeping the serialized output bounded rather
+    // than exceeding the platform's message-size limit.
+    #[test]
+    fn test_large_file_is_truncated_not_unbounded() {
+        let ax = test_context();
+        // ~10k functions -> ~150k nodes, well over the 50k node cap.
+        let text: String = (0..10_000).map(|i| format!("def f{i}(): return {i}\n")).collect();
+        let out = parse(&ax, src(&text, "python")).unwrap();
+        assert_eq!(out.error, "");
+        assert!(out.truncated, "a huge file must be truncated");
+        assert!(out.node_count <= 50_000, "node_count {} exceeds cap", out.node_count);
+        assert_eq!(out.node_count as usize, out.nodes.len());
+        // The truncated tree is still internally consistent (no dangling indices).
+        for n in &out.nodes {
+            if n.parent >= 0 {
+                assert!((n.parent as usize) < out.nodes.len());
+            }
+            for &c in &n.children {
+                assert!((c as usize) < out.nodes.len());
+            }
+        }
+    }
+
     // Determinism: identical input yields an identical tree.
     #[test]
     fn test_deterministic() {

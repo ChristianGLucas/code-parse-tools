@@ -8,9 +8,10 @@ mod tsutil;
 /// Resolve a point (0-based row + byte column, i.e. an editor cursor) to the
 /// chain of syntax nodes that cover it, from the tree root down to the smallest
 /// node at that point. This answers "what am I inside of here?" — the returned
-/// `path` gives the full nesting context (e.g. identifier -> call_expression ->
-/// expression_statement -> ... -> module), each with its type, field name and
-/// span. `found` is false when the point lies outside the source. An
+/// `path` runs root-to-leaf, giving the full nesting context (e.g. module ->
+/// ... -> expression_statement -> call_expression -> identifier), each with its
+/// type, field name and span. `found` is false when the point lies outside the
+/// source. An
 /// unsupported language or oversized input returns a structured `error`.
 pub fn node_at_point(ax: &dyn AxiomContext, input: PointInput) -> Result<NodePath, Box<dyn std::error::Error>> {
     let _ = ax;

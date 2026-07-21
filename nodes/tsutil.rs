@@ -17,14 +17,30 @@ pub const MAX_SOURCE_BYTES: usize = 2_000_000;
 /// Max accepted tree-sitter query length in bytes.
 pub const MAX_QUERY_BYTES: usize = 100_000;
 /// Max number of nodes emitted into a flattened tree. Bounds output size; the
-/// tree is marked truncated if this is hit.
-pub const MAX_NODES: usize = 200_000;
+/// tree is marked truncated if this is hit. Chosen so the serialized message
+/// stays well under the platform's 4 MiB gRPC message limit (~50 B/node).
+pub const MAX_NODES: usize = 50_000;
 /// Max number of query matches returned.
 pub const MAX_MATCHES: usize = 10_000;
 /// Max number of extracted symbols returned.
 pub const MAX_SYMBOLS: usize = 20_000;
+/// Max number of syntax-error regions collected by CheckSyntax.
+pub const MAX_ERRORS: usize = 20_000;
 /// Max bytes of source text copied into a single capture/result slice.
 pub const MAX_SLICE_BYTES: usize = 4_096;
+/// Soft cap on the total serialized text an output may carry (S-expression
+/// string, sum of capture slices), keeping a single response under the
+/// platform's 4 MiB gRPC message limit.
+pub const MAX_OUTPUT_BYTES: usize = 3_000_000;
+/// Hard cap on tree nesting depth for the S-expression renderer. tree-sitter's
+/// native `to_sexp` is RECURSIVE and overflows the (small) service worker stack
+/// on deeply-nested input — a whole-process crash. SExpression runs it on a
+/// large-stack thread but still rejects beyond this depth so even that stack
+/// cannot overflow. Verified safe: depth 50k renders on the stack below.
+pub const MAX_SEXP_DEPTH: usize = 50_000;
+/// Stack size for the thread that runs the recursive `to_sexp`. Large enough
+/// that MAX_SEXP_DEPTH levels cannot overflow it.
+pub const SEXP_STACK_BYTES: usize = 512 * 1024 * 1024;
 /// Max distinct node types reported by Metrics.
 pub const MAX_TYPE_COUNTS: usize = 50;
 
@@ -176,6 +192,32 @@ pub fn build_flat_tree(tree: &Tree) -> (Vec<SyntaxNode>, bool) {
     (nodes, truncated)
 }
 
+/// Maximum nesting depth of the tree (root depth = 1), computed iteratively so
+/// it is safe on arbitrarily deep input.
+pub fn max_depth(tree: &Tree) -> usize {
+    let mut cursor = tree.walk();
+    let mut depth: usize = 1;
+    let mut max: usize = 0;
+    loop {
+        if depth > max {
+            max = depth;
+        }
+        if cursor.goto_first_child() {
+            depth += 1;
+            continue;
+        }
+        loop {
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return max;
+            }
+            depth -= 1;
+        }
+    }
+}
+
 /// Collect every ERROR and MISSING node in the tree (iterative DFS).
 pub fn collect_errors(tree: &Tree) -> Vec<SyntaxErr> {
     let mut out = Vec::new();
@@ -187,6 +229,9 @@ pub fn collect_errors(tree: &Tree) -> Vec<SyntaxErr> {
     let mut recursed;
     loop {
         let node = cursor.node();
+        if out.len() >= MAX_ERRORS {
+            return out;
+        }
         if node.is_error() || node.is_missing() {
             let sp = node.start_position();
             let ep = node.end_position();
