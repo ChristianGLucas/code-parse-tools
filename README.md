@@ -1,7 +1,7 @@
 # code-parse-tools
 
 Composable multi-language **source-code parsing and structural analysis** nodes
-for the [Axiom](https://axiom.dev) marketplace, wrapping the
+for the [Axiom](https://axiomide.com) marketplace, wrapping the
 [tree-sitter](https://tree-sitter.github.io/tree-sitter/) incremental parsing
 library and its official grammars.
 
