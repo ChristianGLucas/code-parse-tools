@@ -12,7 +12,7 @@ mod tsutil;
 /// ... -> expression_statement -> call_expression -> identifier), each with its
 /// type, field name and span. `found` is false when the point lies outside the
 /// source. An
-/// unsupported language or oversized input returns a structured `error`.
+/// unsupported language returns a structured `error`.
 pub fn node_at_point(ax: &dyn AxiomContext, input: PointInput) -> Result<NodePath, Box<dyn std::error::Error>> {
     let _ = ax;
     let tree = match tsutil::parse_source(&input.language, &input.text) {

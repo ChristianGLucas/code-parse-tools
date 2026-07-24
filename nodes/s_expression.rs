@@ -9,10 +9,9 @@ mod tsutil;
 /// "(module (function_definition name: (identifier) body: (block ...)))". This
 /// is the most human- and LLM-readable summary of a file's structure. Supports
 /// the same languages as Parse. `has_error` is set when the tree contains
-/// ERROR/MISSING nodes; the rendering is bounded (`truncated` marks an
-/// over-long result). An unsupported language, oversized input, or a tree
-/// nested beyond the safe depth returns a structured `error`
-/// (UNSUPPORTED_LANGUAGE / INPUT_TOO_LARGE / INPUT_TOO_DEEP).
+/// ERROR/MISSING nodes. An unsupported language, or a tree nested beyond the
+/// safe depth, returns a structured `error` (UNSUPPORTED_LANGUAGE /
+/// INPUT_TOO_DEEP).
 pub fn s_expression(ax: &dyn AxiomContext, input: SourceCode) -> Result<SExpr, Box<dyn std::error::Error>> {
     let _ = ax;
     let tree = match tsutil::parse_source(&input.language, &input.text) {
@@ -34,20 +33,10 @@ pub fn s_expression(ax: &dyn AxiomContext, input: SourceCode) -> Result<SExpr, B
         .spawn(move || tree.root_node().to_sexp())
         .ok()
         .and_then(|h| h.join().ok());
-    let mut sexp = match sexp_result {
+    let sexp = match sexp_result {
         Some(s) => s,
         None => return Ok(SExpr { language, has_error, error: "SEXP_FAILED".to_string(), ..Default::default() }),
     };
 
-    let mut truncated = false;
-    if sexp.len() > tsutil::MAX_OUTPUT_BYTES {
-        let mut cut = tsutil::MAX_OUTPUT_BYTES;
-        while cut > 0 && !sexp.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        sexp.truncate(cut);
-        sexp.push_str(" ...(truncated)");
-        truncated = true;
-    }
-    Ok(SExpr { language, sexp, has_error, truncated, error: String::new() })
+    Ok(SExpr { language, sexp, has_error, truncated: false, error: String::new() })
 }

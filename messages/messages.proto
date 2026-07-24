@@ -24,8 +24,7 @@ package christiangeorgelucas.code_parse_tools;
 // parse it as. Consumed by Parse, SExpression, ExtractSymbols, CheckSyntax and
 // Metrics.
 message SourceCode {
-  // The source code to parse. UTF-8. Rejected with a structured INPUT_TOO_LARGE
-  // error above ~2 MB (2,000,000 bytes).
+  // The source code to parse. UTF-8.
   string text = 1;
   // The grammar to parse with, case-insensitive. One of: python, javascript,
   // typescript, tsx, go, rust, java, c, cpp, json, bash. An unknown value is
@@ -83,10 +82,11 @@ message SyntaxTree {
   // True if the tree contains any ERROR or MISSING node (the source did not
   // parse cleanly).
   bool has_error = 5;
-  // True if the tree hit the internal node cap and was truncated.
+  // Always false; reserved for output-schema stability (response size is
+  // bounded by the platform, not this node).
   bool truncated = 6;
-  // Empty on success; a stable error token (e.g. UNSUPPORTED_LANGUAGE,
-  // INPUT_TOO_LARGE) on failure, with all other fields left at zero.
+  // Empty on success; a stable error token (e.g. UNSUPPORTED_LANGUAGE) on
+  // failure, with all other fields left at zero.
   string error = 7;
 }
 
@@ -99,8 +99,8 @@ message SExpr {
   string sexp = 2;
   // True if the tree contains any ERROR or MISSING node.
   bool has_error = 3;
-  // True if the S-expression exceeded the output-size cap and was truncated
-  // (a trailing " ...(truncated)" marker is appended).
+  // Always false; reserved for output-schema stability (response size is
+  // bounded by the platform, not this node).
   bool truncated = 4;
   // Empty on success; a stable error token on failure.
   string error = 5;
@@ -109,7 +109,7 @@ message SExpr {
 // A tree-sitter query (an S-expression pattern with @captures) to run against
 // source. Consumed by Query.
 message QueryInput {
-  // The source code to query. Same limits as SourceCode.text.
+  // The source code to query.
   string text = 1;
   // The grammar to parse with (see SourceCode.language).
   string language = 2;
@@ -137,8 +137,7 @@ message Capture {
   uint32 end_row = 7;
   // 0-based end byte column.
   uint32 end_column = 8;
-  // The captured source slice. Truncated to 4096 bytes (with a trailing "...")
-  // for oversized captures.
+  // The captured source slice, verbatim.
   string text = 9;
 }
 
@@ -158,7 +157,8 @@ message QueryResult {
   repeated QueryMatch matches = 2;
   // Total number of matches returned.
   uint32 match_count = 3;
-  // True if the match cap was hit and results were truncated.
+  // Always false; reserved for output-schema stability (response size is
+  // bounded by the platform, not this node).
   bool truncated = 4;
   // Empty on success; a stable error token (e.g. QUERY_ERROR with the offset,
   // UNSUPPORTED_LANGUAGE) on failure.
@@ -190,7 +190,8 @@ message SymbolList {
   repeated Symbol symbols = 2;
   // Number of symbols returned.
   uint32 count = 3;
-  // True if the symbol cap was hit and results were truncated.
+  // Always false; reserved for output-schema stability (response size is
+  // bounded by the platform, not this node).
   bool truncated = 4;
   // Empty on success; a stable error token on failure.
   string error = 5;
@@ -224,8 +225,8 @@ message SyntaxCheck {
   repeated SyntaxErr errors = 3;
   // Number of syntax errors found.
   uint32 error_count = 4;
-  // Empty on a completed check; a stable error token (e.g. UNSUPPORTED_LANGUAGE,
-  // INPUT_TOO_LARGE) if the check could not run. A syntactically invalid
+  // Empty on a completed check; a stable error token (e.g. UNSUPPORTED_LANGUAGE)
+  // if the check could not run. A syntactically invalid
   // program is NOT an `error` — it is a successful check with ok=false and
   // populated `errors`.
   string error = 5;

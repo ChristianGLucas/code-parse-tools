@@ -9,7 +9,7 @@ mod tsutil;
 /// node count, named-node count, error+missing count, maximum nesting depth, and
 /// the most frequent node types (top 50, sorted by count then name). A compact,
 /// language-agnostic structural fingerprint useful for complexity signals and
-/// codebase analytics. An unsupported language or oversized input returns a
+/// codebase analytics. An unsupported language returns a
 /// structured `error`.
 pub fn metrics(ax: &dyn AxiomContext, input: SourceCode) -> Result<CodeMetrics, Box<dyn std::error::Error>> {
     let _ = ax;

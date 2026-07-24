@@ -10,28 +10,6 @@
 use crate::gen::messages::{SyntaxErr, SyntaxNode};
 use tree_sitter::{Language, Node, Parser, Tree};
 
-/// Max accepted source length in bytes, checked on the RAW input before any
-/// parse. tree-sitter parsing is roughly linear, but this bounds allocation and
-/// the size of the flattened tree up front. (~2 MiB.)
-pub const MAX_SOURCE_BYTES: usize = 2_000_000;
-/// Max accepted tree-sitter query length in bytes.
-pub const MAX_QUERY_BYTES: usize = 100_000;
-/// Max number of nodes emitted into a flattened tree. Bounds output size; the
-/// tree is marked truncated if this is hit. Chosen so the serialized message
-/// stays well under the platform's 4 MiB gRPC message limit (~50 B/node).
-pub const MAX_NODES: usize = 50_000;
-/// Max number of query matches returned.
-pub const MAX_MATCHES: usize = 10_000;
-/// Max number of extracted symbols returned.
-pub const MAX_SYMBOLS: usize = 20_000;
-/// Max number of syntax-error regions collected by CheckSyntax.
-pub const MAX_ERRORS: usize = 20_000;
-/// Max bytes of source text copied into a single capture/result slice.
-pub const MAX_SLICE_BYTES: usize = 4_096;
-/// Soft cap on the total serialized text an output may carry (S-expression
-/// string, sum of capture slices), keeping a single response under the
-/// platform's 4 MiB gRPC message limit.
-pub const MAX_OUTPUT_BYTES: usize = 3_000_000;
 /// Hard cap on tree nesting depth for the S-expression renderer. tree-sitter's
 /// native `to_sexp` is RECURSIVE and overflows the (small) service worker stack
 /// on deeply-nested input — a whole-process crash. SExpression runs it on a
@@ -83,19 +61,11 @@ pub fn canonical_language(name: &str) -> String {
     .to_string()
 }
 
-/// Enforce the raw-input size cap. Returns "INPUT_TOO_LARGE" if exceeded.
-pub fn guard_source(text: &str) -> Result<(), String> {
-    if text.len() > MAX_SOURCE_BYTES {
-        return Err("INPUT_TOO_LARGE".to_string());
-    }
-    Ok(())
-}
-
-/// Validate size + language and parse the source into a tree-sitter Tree.
-/// Errors are stable tokens (INPUT_TOO_LARGE / MISSING_LANGUAGE /
-/// UNSUPPORTED_LANGUAGE / PARSE_FAILED) meant for the output `error` field.
+/// Validate language and parse the source into a tree-sitter Tree. Errors are
+/// stable tokens (MISSING_LANGUAGE / UNSUPPORTED_LANGUAGE / PARSE_FAILED)
+/// meant for the output `error` field. Payload size is bounded by the
+/// platform, not by node code.
 pub fn parse_source(language: &str, text: &str) -> Result<Tree, String> {
-    guard_source(text)?;
     let lang = resolve_language(language)?;
     let mut parser = Parser::new();
     parser
@@ -104,27 +74,17 @@ pub fn parse_source(language: &str, text: &str) -> Result<Tree, String> {
     parser.parse(text, None).ok_or_else(|| "PARSE_FAILED".to_string())
 }
 
-/// A UTF-8 safe, byte-bounded slice of `source` for a node span.
+/// A UTF-8 safe slice of `source` for a node span, verbatim (no truncation —
+/// response size is the platform's concern, not this node's).
 pub fn slice_text(source: &str, start: usize, end: usize) -> String {
     let end = end.min(source.len());
     if start >= end {
         return String::new();
     }
     let raw = &source.as_bytes()[start..end];
-    if raw.len() <= MAX_SLICE_BYTES {
-        // The span is on tree-sitter node boundaries, which are on UTF-8
-        // boundaries, so this is valid UTF-8; be defensive anyway.
-        String::from_utf8_lossy(raw).into_owned()
-    } else {
-        let mut cut = MAX_SLICE_BYTES;
-        // step back to a char boundary
-        while cut > 0 && !source.is_char_boundary(start + cut) {
-            cut -= 1;
-        }
-        let mut s = String::from_utf8_lossy(&raw[..cut]).into_owned();
-        s.push_str("...");
-        s
-    }
+    // The span is on tree-sitter node boundaries, which are on UTF-8
+    // boundaries, so this is valid UTF-8; be defensive anyway.
+    String::from_utf8_lossy(raw).into_owned()
 }
 
 /// Convert a tree-sitter Node into a flat SyntaxNode with the given id/parent/
@@ -151,14 +111,15 @@ pub fn to_syntax_node(node: &Node, id: u32, parent: i32, field_name: &str) -> Sy
 }
 
 /// Build a flattened, index-referenced list of every node in the tree via an
-/// iterative DFS (no recursion — safe on deeply nested input). Returns the flat
-/// list and whether it was truncated at MAX_NODES. nodes[0] is the root.
+/// iterative DFS (no recursion — safe on deeply nested input). Returns the
+/// flat list; the bool is always false (kept for output-schema stability —
+/// response size is the platform's concern, not this node's). nodes[0] is the
+/// root.
 pub fn build_flat_tree(tree: &Tree) -> (Vec<SyntaxNode>, bool) {
     let mut nodes: Vec<SyntaxNode> = Vec::new();
     let mut cursor = tree.walk();
     // parent_stack.last() is always the id of the current node's parent.
     let mut parent_stack: Vec<usize> = Vec::new();
-    let mut truncated = false;
 
     loop {
         let node = cursor.node();
@@ -168,10 +129,6 @@ pub fn build_flat_tree(tree: &Tree) -> (Vec<SyntaxNode>, bool) {
         nodes.push(to_syntax_node(&node, id as u32, parent, field));
         if let Some(&p) = parent_stack.last() {
             nodes[p].children.push(id as u32);
-        }
-        if nodes.len() >= MAX_NODES {
-            truncated = true;
-            break;
         }
 
         if cursor.goto_first_child() {
@@ -184,12 +141,11 @@ pub fn build_flat_tree(tree: &Tree) -> (Vec<SyntaxNode>, bool) {
                 break;
             }
             if !cursor.goto_parent() {
-                return (nodes, truncated);
+                return (nodes, false);
             }
             parent_stack.pop();
         }
     }
-    (nodes, truncated)
 }
 
 /// Maximum nesting depth of the tree (root depth = 1), computed iteratively so
@@ -229,9 +185,6 @@ pub fn collect_errors(tree: &Tree) -> Vec<SyntaxErr> {
     let mut recursed;
     loop {
         let node = cursor.node();
-        if out.len() >= MAX_ERRORS {
-            return out;
-        }
         if node.is_error() || node.is_missing() {
             let sp = node.start_position();
             let ep = node.end_position();

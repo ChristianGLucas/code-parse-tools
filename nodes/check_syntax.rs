@@ -9,7 +9,7 @@ mod tsutil;
 /// MISSING nodes; otherwise `errors` lists each problem region (kind ERROR or
 /// MISSING) with byte + row/column spans. Note the distinction: invalid source
 /// is a SUCCESSFUL check (`ok=false`, populated `errors`, empty `error`),
-/// whereas an unsupported language or oversized input sets the top-level
+/// whereas an unsupported language sets the top-level
 /// structured `error` instead.
 pub fn check_syntax(ax: &dyn AxiomContext, input: SourceCode) -> Result<SyntaxCheck, Box<dyn std::error::Error>> {
     let _ = ax;

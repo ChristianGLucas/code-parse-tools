@@ -11,7 +11,7 @@ mod tsutil;
 /// flags, and byte + row/column spans. Supports python, javascript, typescript,
 /// tsx, go, rust, java, c, cpp, json and bash. Malformed source still parses
 /// (with `has_error` set and ERROR/MISSING nodes present); an unsupported
-/// language or oversized input returns a structured `error`.
+/// language returns a structured `error`.
 pub fn parse(ax: &dyn AxiomContext, input: SourceCode) -> Result<SyntaxTree, Box<dyn std::error::Error>> {
     let _ = ax;
     let tree = match tsutil::parse_source(&input.language, &input.text) {

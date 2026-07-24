@@ -102,29 +102,20 @@ mod tests {
         assert!(out.nodes.is_empty());
     }
 
-    // Oversized input is refused before parsing.
+    // A large input (well beyond the package's old self-imposed cap) parses
+    // fully and without crashing — payload size is the platform's concern,
+    // not this node's.
     #[test]
-    fn test_input_too_large() {
+    fn test_large_file_parses_without_crashing() {
         let ax = test_context();
-        let big = "x = 1\n".repeat(400_000); // ~2.4 MB > 2 MB cap
-        let out = parse(&ax, src(&big, "python")).unwrap();
-        assert_eq!(out.error, "INPUT_TOO_LARGE");
-    }
-
-    // A very large (but valid, under the input cap) file is capped at the node
-    // limit and flagged truncated, keeping the serialized output bounded rather
-    // than exceeding the platform's message-size limit.
-    #[test]
-    fn test_large_file_is_truncated_not_unbounded() {
-        let ax = test_context();
-        // ~10k functions -> ~150k nodes, well over the 50k node cap.
+        // ~10k functions -> ~150k nodes.
         let text: String = (0..10_000).map(|i| format!("def f{i}(): return {i}\n")).collect();
         let out = parse(&ax, src(&text, "python")).unwrap();
         assert_eq!(out.error, "");
-        assert!(out.truncated, "a huge file must be truncated");
-        assert!(out.node_count <= 50_000, "node_count {} exceeds cap", out.node_count);
+        assert!(!out.truncated, "output is never truncated by node code");
         assert_eq!(out.node_count as usize, out.nodes.len());
-        // The truncated tree is still internally consistent (no dangling indices).
+        assert!(out.node_count > 50_000, "expected a tree well over the old node cap, got {}", out.node_count);
+        // The tree is internally consistent (no dangling indices).
         for n in &out.nodes {
             if n.parent >= 0 {
                 assert!((n.parent as usize) < out.nodes.len());

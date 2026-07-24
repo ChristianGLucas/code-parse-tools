@@ -61,17 +61,17 @@ mod tests {
         assert_eq!(a.sexp, b.sexp);
     }
 
-    // A huge file produces a bounded, truncated S-expression rather than an
-    // unbounded string that would exceed the platform message-size limit.
+    // A huge file renders its full S-expression without crashing or being
+    // truncated — response size is the platform's concern, not this node's.
     #[test]
-    fn test_large_sexp_is_truncated() {
+    fn test_large_sexp_is_not_truncated() {
         let ax = test_context();
         let text: String = (0..60_000).map(|i| format!("def f{i}(): return {i}\n")).collect();
         let out = s_expression(&ax, src(&text, "python")).unwrap();
         assert_eq!(out.error, "");
-        assert!(out.truncated, "huge sexp must be truncated");
-        assert!(out.sexp.len() <= 3_000_100, "sexp len {} not bounded", out.sexp.len());
-        assert!(out.sexp.ends_with("...(truncated)"));
+        assert!(!out.truncated, "node code never truncates output");
+        assert!(out.sexp.len() > 3_000_000, "expected a sexp well over the old output cap, got {}", out.sexp.len());
+        assert!(!out.sexp.ends_with("...(truncated)"));
     }
 
     // Deeply-nested source (~8000 levels, ~16 KB) would overflow the service

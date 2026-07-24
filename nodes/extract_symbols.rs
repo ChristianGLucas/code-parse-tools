@@ -11,7 +11,7 @@ mod tsutil;
 /// per-language map of definition node types, so it works uniformly across
 /// python, javascript, typescript, tsx, go, rust, java, c, cpp and bash. JSON
 /// has no definitions and returns an empty list. Symbols are returned in source
-/// order; an unsupported language or oversized input returns a structured
+/// order; an unsupported language returns a structured
 /// `error`.
 pub fn extract_symbols(ax: &dyn AxiomContext, input: SourceCode) -> Result<SymbolList, Box<dyn std::error::Error>> {
     let _ = ax;
@@ -21,7 +21,6 @@ pub fn extract_symbols(ax: &dyn AxiomContext, input: SourceCode) -> Result<Symbo
     };
     let lang = tsutil::canonical_language(&input.language);
     let mut symbols: Vec<Symbol> = Vec::new();
-    let mut truncated = false;
 
     // Iterative DFS over every node; a node whose type maps to a symbol kind
     // becomes a Symbol (with a best-effort name).
@@ -30,10 +29,6 @@ pub fn extract_symbols(ax: &dyn AxiomContext, input: SourceCode) -> Result<Symbo
         let node = cursor.node();
         if let Some(kind) = tsutil::symbol_kind(&lang, node.kind()) {
             if let Some(name) = tsutil::definition_name(&node, &input.text) {
-                if symbols.len() >= tsutil::MAX_SYMBOLS {
-                    truncated = true;
-                    break;
-                }
                 let kind = if kind == "function" && tsutil::is_method(&node, &lang) {
                     "method"
                 } else {
@@ -67,7 +62,7 @@ pub fn extract_symbols(ax: &dyn AxiomContext, input: SourceCode) -> Result<Symbo
     Ok(SymbolList {
         language: lang,
         count: symbols.len() as u32,
-        truncated,
+        truncated: false,
         symbols,
         error: String::new(),
     })
